@@ -296,6 +296,35 @@ fn reply(id: Value, outcome: Result<Value, Value>) {
     let _ = writeln!(out, "{msg}").and_then(|()| out.flush());
 }
 
+// Context: chain has no stored index, so each call parses every PHP file under folder.
+fn chain_tool(tool: &str, a: &Value) -> tantivy::Result<String> {
+    let target = a["target"].as_str().unwrap_or("");
+    if target.is_empty() {
+        return Err(TantivyError::InvalidArgument("target is required".into()));
+    }
+    let folder = match a["folder"].as_str().unwrap_or("") {
+        "" => ".",
+        f => f,
+    };
+    if !Path::new(folder).exists() {
+        return Err(TantivyError::InvalidArgument(format!("folder not found: {folder}")));
+    }
+    let mut scanner = chain::CodebaseChainScanner::default();
+    scanner.scan_dir(Path::new(folder));
+    Ok(match tool {
+        "callers" => scanner.dump_callers(target),
+        "const" => scanner.dump_const(target),
+        _ => {
+            let opts = chain::ChainOpts {
+                list: a["list"].as_bool().unwrap_or(false),
+                show: a["show"].as_str().filter(|s| !s.is_empty()).map(String::from),
+                depth: a["depth"].as_u64().map(|d| d as usize),
+            };
+            scanner.dump_chain_with(target, &opts)
+        }
+    })
+}
+
 fn run_mcp() {
     let stdin = io::stdin();
     for line in stdin.lock().lines().map_while(Result::ok) {
@@ -327,6 +356,45 @@ fn run_mcp() {
                         "name": "index_code",
                         "description": "Rebuild .code-index using .csignore",
                         "inputSchema": { "type": "object", "properties": {} }
+                    },
+                    {
+                        "name": "chain",
+                        "description": "PHP call chain from a method (Class::method, Ns\\Class::method, bare method) or hook (hook:<name>): each step's full body, resolved constants, hook edges (hook@priority, @cron for register_callback), then unresolved calls. Parses folder on every call, so keep it narrow.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "target": { "type": "string" },
+                                "folder": { "type": "string", "description": "Folder to parse, relative to the index root, e.g. wp-content/plugins/wp-defender/src" },
+                                "list": { "type": "boolean", "description": "true = step names only, no code" },
+                                "show": { "type": "string", "description": "Print only this method from the chain" },
+                                "depth": { "type": "integer", "description": "Max call depth from target (0 = target only)" }
+                            },
+                            "required": ["target", "folder"]
+                        }
+                    },
+                    {
+                        "name": "callers",
+                        "description": "PHP caller tree of a method, including hook registrations (hook@priority → method via registering method).",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "target": { "type": "string" },
+                                "folder": { "type": "string", "description": "Folder to parse, relative to the index root" }
+                            },
+                            "required": ["target", "folder"]
+                        }
+                    },
+                    {
+                        "name": "const",
+                        "description": "Resolve a PHP class constant (Class::NAME or NAME), define() or namespaced const to its value and location.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "target": { "type": "string" },
+                                "folder": { "type": "string", "description": "Folder to parse, relative to the index root" }
+                            },
+                            "required": ["target", "folder"]
+                        }
                     }
                 ]
             })),
@@ -341,6 +409,7 @@ fn run_mcp() {
                         a["refs"].as_bool().unwrap_or(false),
                         10,
                     ),
+                    n @ ("chain" | "callers" | "const") => chain_tool(n, a),
                     n => Err(TantivyError::InvalidArgument(format!("unknown tool: {n}"))),
                 };
                 Ok(match r {
