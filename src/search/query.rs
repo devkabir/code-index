@@ -20,6 +20,8 @@ pub fn search(query: &str, folder: &str, ext: &str, refs: bool) -> Result<String
             "no files searched in folder '{folder}' with ext '{ext}': .csignore excludes them, no file has that extension, or the folder is not relative to the project root"
         ));
     }
+    // Context: "function X" asks for X's definition; without this, every file calling X matched through the word "function".
+    let def_query = terms.iter().any(|t| is_def(&query.to_lowercase(), t));
     let mut hits = Vec::new();
     for path in files {
         let Ok(src) = fs::read_to_string(&path) else { continue };
@@ -30,13 +32,23 @@ pub fn search(query: &str, folder: &str, ext: &str, refs: bool) -> Result<String
         let body = compact_code(&src, extension(&path));
         let lower: Vec<&str> = body.lines().collect();
         let idx = matching_lines(&lower, &terms);
-        if !idx.is_empty() {
-            let has_def = !refs && idx.iter().any(|&i| terms.iter().any(|t| is_def(lower[i], t)));
-            hits.push((Reverse(has_def), Reverse(idx.len()), path));
+        if idx.is_empty() {
+            continue;
         }
+        let has_def = (def_query || !refs) && idx.iter().any(|&i| terms.iter().any(|t| is_def(lower[i], t)));
+        if def_query && !has_def {
+            continue;
+        }
+        // Context: vendor stubs of common names pushed the project's own files past MAX_FILES.
+        let in_vendor = path.components().any(|c| c.as_os_str() == "vendor");
+        hits.push((Reverse(has_def), in_vendor, Reverse(idx.len()), path));
     }
     if hits.is_empty() {
-        return Ok(format!("NO MATCHES for whole identifier(s): {}\n", terms.join(" ")));
+        return Ok(if def_query {
+            format!("NO MATCHES: no definition matches '{query}'\n")
+        } else {
+            format!("NO MATCHES for whole identifier(s): {}\n", terms.join(" "))
+        });
     }
     hits.sort_unstable();
 
@@ -45,7 +57,7 @@ pub fn search(query: &str, folder: &str, ext: &str, refs: bool) -> Result<String
         .set_language(tree_sitter_php::language())
         .expect("bundled PHP grammar must match the tree-sitter ABI");
     let mut out = String::new();
-    for (_, _, path) in hits.iter().take(MAX_FILES) {
+    for (_, _, _, path) in hits.iter().take(MAX_FILES) {
         let src = fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
         out.push_str(&render_hit(path, &src, &terms, refs, &mut parser));
     }

@@ -4,7 +4,7 @@ pub(super) fn tool_list() -> Value {
     json!([
         {
             "name": "search_code",
-            "description": "Whole-identifier search (all terms required) over a comment-stripped, unindented copy of the code. Output: `# file`, then `[def]` full definition blocks (max 80 lines), then `L#:code` hit lines (max 8/file). Markers: `[+N more lines]`, `[showing N of M files]`, `NO MATCHES`. `ERROR: no files searched` means the folder is excluded by .csignore or has no file with that ext, not that the code is absent. Lines lack comments and indentation: Read the file before quoting, editing, or claiming something is absent.",
+            "description": "Whole-identifier search (all terms required) over a comment-stripped, unindented copy of the code. Output: `# file`, then `[def]` full definition blocks (max 80 lines), then `L#:code` hit lines (max 8/file). A query with a definition keyword (`function X`, `class X`) returns only files that define X. Files under vendor/ rank after the rest. Markers: `[+N more lines]`, `[showing N of M files]`, `NO MATCHES`, `NO MATCHES: no definition matches`.`ERROR: no files searched` means the folder is excluded by .csignore or has no file with that ext, not that the code is absent. Lines lack comments and indentation: Read the file before quoting, editing, or claiming something is absent.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

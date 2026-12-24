@@ -16,7 +16,7 @@ Read this file first, then open only the files your change touches. Update it wh
 | Default depth, tool arguments | `src/tools.rs` | `search_tool`, `chain_tool`, `DEFAULT_DEPTH` |
 | MCP tool descriptions | `src/mcp/schema.rs` | `tool_list` |
 | MCP protocol | `src/mcp/server.rs` | `run_mcp`, `reply` |
-| Search order, file limit, `no files searched` error | `src/search/query.rs` | `search`, `MAX_FILES` |
+| Search order (definitions, then non-vendor files), definition-only queries, file limit, `no files searched` and `no definition matches` messages | `src/search/query.rs` | `search`, `MAX_FILES` |
 | File walk, `.csignore`, missing folder error | `src/search/files.rs` | `source_files`, `existing_path` |
 | Comment stripping | `src/search/compact.rs` | `compact_code` |
 | Word match, definition match, block end | `src/search/matching.rs` | `has_word`, `is_def`, `block_end`, `matching_lines` |

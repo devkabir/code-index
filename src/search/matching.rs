@@ -17,11 +17,16 @@ pub(super) fn is_def(line: &str, term: &str) -> bool {
 }
 
 pub(super) fn block_end(lines: &[&str], start: usize) -> usize {
-    let (mut depth, mut seen) = (0i32, false);
+    let (mut depth, mut parens, mut seen, mut sig_end) = (0i32, 0i32, false, None);
     for (n, l) in lines.iter().enumerate().skip(start).take(MAX_BLOCK) {
         depth += l.matches('{').count() as i32 - l.matches('}').count() as i32;
+        parens += l.matches('(').count() as i32 - l.matches(')').count() as i32;
         seen |= l.contains('{');
-        if depth <= 0 && (seen || l.ends_with(';') || n - start >= 2) {
+        // Context: the 2-line fallback for brace-less blocks counts from the end of the signature; counting from its first line cut multi-line PHP signatures at 3 lines.
+        if parens <= 0 && sig_end.is_none() {
+            sig_end = Some(n);
+        }
+        if depth <= 0 && (seen || l.ends_with(';') || sig_end.is_some_and(|s| n - s >= 2)) {
             return n + 1;
         }
     }

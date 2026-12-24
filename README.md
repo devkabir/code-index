@@ -1,6 +1,6 @@
 # Code search
 
-Code search is a small code search engine for AI agents. It strips comments and indentation from source files, indexes them with [tantivy](https://github.com/quickwit-oss/tantivy), and returns matching lines and full definitions in a compact text format.
+Code search is a small code search engine for AI agents. It strips comments and indentation from source files and returns matching lines and full definitions in a compact text format. It also traces PHP calls and WordPress hooks (`chain`, `callers`) and resolves PHP constants (`const`). Every call reads the current files. Nothing is stored between calls.
 
 ## Build
 
@@ -12,21 +12,23 @@ The binary is `target/release/cs`.
 
 ## Use
 
-Run `cs` from the directory you want to search. Code search indexes and searches the current directory, and it stores the index in `./.code-index`.
+Run `cs` from the directory you want to search. Folders are relative to that directory.
 
 ```bash
-cs index            # build or rebuild the index
-cs "add_action"     # search
-cs "add_action" wp-content/plugins   # search only inside one folder
-cs chain method_name [folder]        # dump chained method definitions
-cs mcp              # run as an MCP server on stdio
+cs "add_action"                                  # search (the word `search` is optional)
+cs --refs "add_action" wp-content/plugins php    # one folder and extension; definitions as one line
+cs chain [--list] [--show M] [--depth N] Class::method [folder]   # call chain, default depth 1
+cs callers Class::method [folder]                # caller tree, including hooks
+cs const NAME [folder]                           # resolve a PHP constant
+cs mcp                                           # run as an MCP server on stdio
+cs --help                                        # print the usage line
 ```
 
-The first search builds the index if none exists. After that, only `cs index` updates the index.
+An unknown flag or an extra argument exits 1 with an error.
 
 ## Output
 
-`# <path>` names a file. `L<line>:<code>` is a matching line with its line number in the original file. When a line defines a query term with `function`, `class`, `interface`, `trait`, `enum`, `struct`, `fn`, or `def`, code search prints `[def]` followed by the whole block up to its closing brace, up to 80 lines. Code search lists files with a definition first.
+`# <path>` names a file. `L<line>:<code>` is a matching line with its line number in the original file. When a line defines a query term with `function`, `class`, `interface`, `trait`, `enum`, `struct`, `fn`, or `def`, code search prints `[def]` followed by the whole block up to its closing brace, up to 80 lines. Code search lists files with a definition first, and files under `vendor/` after the other files.
 
 ```text
 # wp-includes/pluggable.php
@@ -40,20 +42,20 @@ L738:if ( ! function_exists( 'wp_logout' ) ) :
 L799:wp_logout();
 ```
 
-A search returns at most 10 files and 8 plain lines per file. Code search marks truncated or stale results with these lines:
+A search returns at most 10 files and 8 plain lines per file. Code search marks truncated or empty results with these lines:
 
 | Marker | Meaning |
 | :--- | :--- |
 | `[+N more lines]` | This file has `N` more matching lines. |
 | `[showing N of M files]` | More files match the query. `M+` means at least `M` files match. |
 | `[cut at 80 lines: ...]` | The definition continues in the source file. |
-| `[STALE: ...]` | The file changed or was deleted after indexing. Run `cs index`. |
 | `NO MATCHES ...` | No file has a whole-identifier match. |
-| `ERROR: ...` | The search or index failed. In MCP mode, code search also sets `isError: true`. |
+| `NO MATCHES: no definition matches '...'` | The query has a definition keyword (`function X`), and no file defines `X`. |
+| `ERROR: ...` | The search failed, for example a missing folder or no files left to search. In MCP mode, code search also sets `isError: true`. |
 
 ## Ignore rules
 
-Code search reads `.csignore` files in the searched directory tree using `.gitignore` syntax. Code search does not read `.gitignore` and does not skip hidden files. It always skips `.git` and `.code-index`. Add any other paths you want to skip to `.csignore`:
+Code search reads `.csignore` files in the searched directory tree using `.gitignore` syntax. Code search does not read `.gitignore` and does not skip hidden files. It always skips `.git`. Add any other paths you want to skip to `.csignore`:
 
 ```gitignore
 target/
@@ -66,14 +68,17 @@ node_modules/
 - Code search splits terms on punctuation and requires every term. `Foo::bar` and `Foo bar` run the same query.
 - Terms match whole identifiers without case sensitivity. `wp_logout` does not match `wp_logout_url` or `wp-logout`.
 - Code search shows lines that contain every term. If no line contains every term, code search shows lines that contain any term.
-- A folder argument after the query limits the results to files under that folder, relative to the indexed directory.
+- A query with a definition keyword, such as `function X`, `public function X`, or `class X`, returns only files that define `X`. A JS definition without that keyword, such as `const X = () =>`, does not count.
+- A folder argument after the query limits the results to files under that folder, relative to the directory code search runs in.
 
 ## MCP tools
 
 | Tool | Arguments | Result |
 | :--- | :--- | :--- |
-| `search_code` | `query` string, optional `folder` string | Same text as the CLI search |
-| `index_code` | none | Rebuilds the index |
+| `search_code` | `query`, `folder`, optional `ext`, `refs` | Same text as the CLI search |
+| `chain` | `target`, `folder`, optional `list`, `show`, `depth` | Same text as `cs chain` |
+| `callers` | `target`, `folder` | Same text as `cs callers` |
+| `const` | `target`, `folder` | Same text as `cs const` |
 
 A failed call returns `ERROR: ...` with `isError: true`. An unknown tool returns an error, and an unknown method returns a JSON-RPC `-32601` reply.
 
@@ -117,7 +122,6 @@ For Antigravity, edit `~/.gemini/config/mcp_config.json`, or `~/.gemini/antigrav
 
 ```bash
 docker build -t cs .
-docker run --rm -v "$PWD:/workspace" cs index
 docker run --rm -v "$PWD:/workspace" cs "add_action"
 ```
 
@@ -126,7 +130,6 @@ Run `docker build` in this folder. Run `docker run` in the directory you want to
 With Docker Compose, run these commands in the directory you want to search and point `-f` at this folder:
 
 ```bash
-docker compose -f code-index/docker-compose.yml run --rm cs index
 docker compose -f code-index/docker-compose.yml run --rm cs "add_action"
 ```
 
